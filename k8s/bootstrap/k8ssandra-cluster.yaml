@@ -7,15 +7,35 @@ spec:
   cassandra:
     serverVersion: "5.0.9"
     clientEncryptionStores:
+      # the keys cert-manager writes (k8ssandra-jks-cert), so every renewal reaches cassandra without copying them
       keystoreSecretRef:
         name: k8ssandra-jks
+        key: keystore.jks
       truststoreSecretRef:
         name: k8ssandra-jks
+        key: truststore.jks
+      # the password cert-manager seals the stores with
+      keystorePasswordSecretRef:
+        name: k8ssandra-jks-password
+        key: password
+      truststorePasswordSecretRef:
+        name: k8ssandra-jks-password
+        key: password
     serverEncryptionStores:
+      # the keys cert-manager writes (k8ssandra-jks-cert), so every renewal reaches cassandra without copying them
       keystoreSecretRef:
         name: k8ssandra-jks
+        key: keystore.jks
       truststoreSecretRef:
         name: k8ssandra-jks
+        key: truststore.jks
+      # the password cert-manager seals the stores with
+      keystorePasswordSecretRef:
+        name: k8ssandra-jks-password
+        key: password
+      truststorePasswordSecretRef:
+        name: k8ssandra-jks-password
+        key: password
     datacenters:
       - metadata:
           name: dc1
