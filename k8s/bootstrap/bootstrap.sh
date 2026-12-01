@@ -42,20 +42,8 @@ kubectl create secret generic k8ssandra-jks-password \
 -n k8ssandra \
 --from-literal=password="$(openssl rand -base64 24)"
 
-# do this before provisioning cluster
-kubectl get secret k8ssandra-jks -n k8ssandra -o json | \
-jq '.data.keystore = .data["keystore.jks"] | .data.truststore = .data["truststore.jks"]' | \
-kubectl apply -f -
-
-PW=$(kubectl get secret k8ssandra-jks-password -n k8ssandra -o jsonpath='{.data.password}' | base64 -d)
-
-kubectl get secret k8ssandra-jks -n k8ssandra -o json | \
-  jq --arg pw "$PW" '
-    .data.keystore = .data["keystore.jks"]
-    | .data.truststore = .data["truststore.jks"]
-    | .data["keystore-password"] = ($pw | @base64)
-    | .data["truststore-password"] = ($pw | @base64)
-  ' | kubectl apply -f -
+# k8ssandra-cluster.yaml reads keystore.jks, truststore.jks and this password straight from what cert-manager writes,
+# no copy of them is needed: a copy never gets the renewed cert, and cassandra serves an expired one once it ends
 
 # do this after provisioning cluster
 kubectl annotate secret k8ssandra-cluster-superuser -n k8ssandra \
