@@ -13,6 +13,10 @@ spec:
       certificate:
         secretName: valkey-cert
   users:
+    # off, so a connection without a username and password isn't let in as it: valkey's default user has no password
+    # and every right. the operator has its own users, the apps log in as lule
+    - name: default
+      enabled: false
     - name: lule
       enabled: true
       passwordSecret:

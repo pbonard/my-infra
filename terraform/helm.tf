@@ -197,6 +197,8 @@ resource "helm_release" "argocd" {
             { apiGroups = ["kafka.strimzi.io", "core.strimzi.io"], kinds = ["*"] },
             # vitess
             { apiGroups = ["planetscale.com"], kinds = ["*"] },
+            # postgres (cloudnativepg)
+            { apiGroups = ["postgresql.cnpg.io"], kinds = ["*"] },
             # cassandra (k8ssandra)
             {
               apiGroups = [
@@ -454,18 +456,137 @@ resource "helm_release" "opensearch_operator" {
   depends_on = [helm_release.cert_manager]
 }
 
-# the official clickhouse operator (github.com/ClickHouse/clickhouse-operator). The cluster is in k8s/bootstrap
-# (clickhouse-cluster.yaml). its webhook certificates come from cert-manager, it watches every namespace by default
-resource "helm_release" "clickhouse_operator" {
-  name       = "clickhouse-operator"
-  repository = "oci://ghcr.io/clickhouse"
-  chart      = "clickhouse-operator-helm"
-  # pinned, so terraform apply never upgrades the operator by surprise
-  version          = "0.0.8"
-  namespace        = "clickhouse-operator-system"
+# the cloudnativepg operator (github.com/cloudnative-pg/cloudnative-pg). The clusters are in k8s/bootstrap
+# (airflow-postgres.yaml). it makes its own webhook certificates, so it needs no cert-manager. it watches every namespace
+resource "helm_release" "cnpg_operator" {
+  name       = "cnpg"
+  repository = "https://cloudnative-pg.github.io/charts"
+  chart      = "cloudnative-pg"
+  # pinned, so terraform apply never upgrades the operator by surprise (chart 0.29.2 = operator 1.30.2)
+  version = "0.29.2"
+  # the operator and the clusters it runs, airflow-postgres (k8s/bootstrap/airflow-postgres.yaml). moved from
+  # cnpg-system: its crds keep (helm.sh/resource-policy), a reinstall takes them over once their
+  # meta.helm.sh/release-namespace says cnpg
+  namespace        = "cnpg"
   create_namespace = true
 
-  depends_on = [helm_release.cert_manager]
+  values = [
+    yamlencode({
+      resources = {
+        requests = { cpu = "50m", memory = "100Mi" }
+        limits   = { memory = "256Mi" }
+      }
+    })
+  ]
+}
+
+# airflow (the official chart), for the daily jobs of holidayfriend-server's airflow/. LocalExecutor: the tasks run in the
+# scheduler's pod, and a task that needs more starts its own pod. Before installing it:
+#   k8s/sealedsecret/sealed-secret-airflow.yaml   the database password, the connection, fernet, jwt and api keys
+#   k8s/bootstrap/airflow-postgres.yaml           the metadata database in cnpg
+#   holidayfriend-server: kubectl apply -k airflow/   the dags folder's config map and the role its pods run with
+# the airflow namespace is this release's: on a first install the sealed secret's airflow-secrets and the dags' config
+# map can't be applied before it, so apply them once terraform has made it. the pods wait for them, within timeout
+# the ui, no login: kubectl port-forward -n airflow svc/airflow-api-server 8080, nothing outside reaches it
+resource "helm_release" "airflow" {
+  name       = "airflow"
+  repository = "https://airflow.apache.org"
+  chart      = "airflow"
+  # pinned, so terraform apply never upgrades airflow by surprise (chart 1.22.0 = airflow 3.2.2)
+  version   = "1.22.0"
+  namespace = "airflow"
+  create_namespace = true
+  # the first install migrates the database before the pods are ready
+  timeout = 900
+
+  values = [
+    yamlencode({
+      executor = "LocalExecutor"
+      # the dags' pods are in their own namespaces, each with its role (holidayfriend-server airflow/rbac.yaml)
+      allowPodLaunching = false
+
+      # the database is cnpg's airflow-postgres (airflow-secrets' connection), the rest is for other executors or not
+      # needed
+      postgresql = { enabled = false }
+      pgbouncer  = { enabled = false }
+      redis      = { enabled = false }
+      statsd     = { enabled = false }
+      # no deferrable tasks
+      triggerer = { enabled = false }
+
+      # one secret for the four, sealed: the chart would make new jwt and api keys at each upgrade
+      data                   = { metadataSecretName = "airflow-secrets" }
+      fernetKeySecretName    = "airflow-secrets"
+      jwtSecretName          = "airflow-secrets"
+      apiSecretKeySecretName = "airflow-secrets"
+
+      # with terraform's wait, a hook job would only run after the pods that wait for it are ready
+      migrateDatabaseJob = {
+        useHelmHooks = false
+        resources = {
+          requests = { cpu = "100m", memory = "256Mi" }
+          limits   = { memory = "512Mi" }
+        }
+      }
+      # the default user is admin/admin, the simple auth manager below has no users
+      createUserJob = { enabled = false }
+
+      config = {
+        core = {
+          # everyone who reaches the ui is admin: only a port-forward does
+          auth_manager                   = "airflow.api_fastapi.auth.managers.simple.simple_auth_manager.SimpleAuthManager"
+          simple_auth_manager_all_admins = "True"
+          # tasks at once in the scheduler's pod
+          parallelism = 4
+        }
+        api = {
+          # the chart's default is 4 processes of the whole api
+          workers = 1
+        }
+        dag_processor = {
+          # a changed config map shows within a minute or two
+          refresh_interval = 60
+        }
+      }
+
+      # the dags folder is holidayfriend-server's airflow-dags config map
+      volumes      = [{ name = "dags", configMap = { name = "airflow-dags" } }]
+      volumeMounts = [{ name = "dags", mountPath = "/opt/airflow/dags", readOnly = true }]
+
+      scheduler = {
+        resources = {
+          requests = { cpu = "200m", memory = "512Mi" }
+          limits   = { memory = "1Gi" }
+        }
+        logGroomerSidecar = {
+          resources = {
+            requests = { cpu = "10m", memory = "32Mi" }
+            limits   = { memory = "128Mi" }
+          }
+        }
+      }
+      apiServer = {
+        resources = {
+          requests = { cpu = "100m", memory = "384Mi" }
+          limits   = { memory = "768Mi" }
+        }
+      }
+      dagProcessor = {
+        resources = {
+          requests = { cpu = "100m", memory = "256Mi" }
+          limits   = { memory = "512Mi" }
+        }
+        logGroomerSidecar = {
+          resources = {
+            requests = { cpu = "10m", memory = "32Mi" }
+            limits   = { memory = "128Mi" }
+          }
+        }
+      }
+    })
+  ]
+
+  depends_on = [helm_release.cnpg_operator]
 }
 
 # the milvus operator (github.com/zilliztech/milvus-operator). The cluster is in k8s/bootstrap (milvus.yaml). its
