@@ -169,3 +169,19 @@ metadata:
 spec:
   partitions: 3
   replicas: 1
+
+---
+
+# holidayfriend's changed posts, keyed by post id, from the cdc-job (my-server cdc.sql) and holidayfriend-server's
+# backfill job, consumed by its vector service. apart from the holidayfriend topic, so a burst of edits doesn't hold
+# up the reports
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: holidayfriend.vector
+  namespace: kafka-system
+  labels:
+    strimzi.io/cluster: kafka-cluster
+spec:
+  partitions: 3
+  replicas: 1

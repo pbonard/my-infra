@@ -1,0 +1,35 @@
+# airflow's metadata database, in cnpg with its operator (helm_release.cnpg_operator). airflow itself is in the airflow
+# namespace, helm_release.airflow's
+# vitess can't run it: the scheduler's FOR UPDATE OF ... SKIP LOCKED doesn't parse in vtgate.
+# in the cluster: airflow-postgres-rw.cnpg:5432, database and user airflow. the user's password is the
+# airflow-postgres-credentials secret of cnpg (sealedsecret/sealed-secret-airflow.yaml), the same one airflow-secrets'
+# connection has. cnpg sets it only when it makes the database: a changed password is set by hand with ALTER ROLE
+# one instance holds the only copy, a lost disk loses the dag runs' history; the dags themselves are in git
+# apply the sealed secret first, the cluster waits for it
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: airflow-postgres
+  namespace: cnpg
+spec:
+  instances: 1
+  # the operator's default image, the latest postgres it ships with
+  bootstrap:
+    initdb:
+      database: airflow
+      owner: airflow
+      secret:
+        name: airflow-postgres-credentials
+  postgresql:
+    parameters:
+      shared_buffers: 64MB
+      max_connections: "100"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  storage:
+    storageClass: local-path
+    size: 2Gi
