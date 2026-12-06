@@ -1,0 +1,100 @@
+# http://embedding.ml.svc.cluster.local:8080/embed, holidayfriend's post vectors. text-embeddings-inference on the
+# cpu: it runs bge-m3's onnx weights (onnx/model.onnx in the repo) on onnx runtime, "Starting ORT backend" in the log.
+# off the gpu, so vllm.yaml has all of it
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ml
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: embedding-models
+  namespace: ml
+spec:
+  storageClassName: local-path
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: embedding
+  namespace: ml
+  labels:
+    app: embedding
+spec:
+  replicas: 1
+  # the ReadWriteOnce volume can't be held by two pods
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: embedding
+  template:
+    metadata:
+      labels:
+        app: embedding
+    spec:
+      containers:
+        - name: embedding
+          image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1
+          imagePullPolicy: IfNotPresent
+          args:
+            # 1024 numbers, holidayfriend's milvus collection is made with it. another model needs a new collection
+            - --model-id=BAAI/bge-m3
+            # pinned, other weights would move every vector, then the backfill job re-embeds the posts
+            - --revision=5617a9f61b028005a4858fdac845db406aefb181
+            # a post is cut at 2048 tokens, ~1500 words (--auto-truncate is on by default). the warmup runs a batch
+            # this size, and at 8192 and 4096 the cpu attention went over the 4Gi limit. 2048 sits at ~2.5Gi, and a
+            # post at the cut takes ~6s
+            - --max-batch-tokens=2048
+            - --port=8080
+          env:
+            # the weights are downloaded here once, a restart reads them from the volume
+            - name: HUGGINGFACE_HUB_CACHE
+              value: /data
+          ports:
+            - containerPort: 8080
+          resources:
+            # the fp32 onnx weights are ~2.2GB
+            requests:
+              cpu: "2"
+              memory: 2560Mi
+            limits:
+              cpu: "4"
+              memory: 4Gi
+          # the first start downloads ~2.3GB
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 10
+          volumeMounts:
+            - name: models
+              mountPath: /data
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: embedding-models
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: embedding
+  namespace: ml
+spec:
+  selector:
+    app: embedding
+  ports:
+    - port: 8080
+      targetPort: 8080

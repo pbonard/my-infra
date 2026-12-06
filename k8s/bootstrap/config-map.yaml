@@ -39,8 +39,9 @@ data:
   TURN_REALM: "turn.pbonard.com"
   TURN_CERT_PATH: "/cert/turn/tls.crt"
   TURN_KEY_PATH: "/cert/turn/tls.key"
-  OLLAMA_URL: "http://ollama.llm.svc.cluster.local:11434"
-  OLLAMA_MODEL: "qwen3:8b"
+  # vllm in the ml namespace (k8s/bootstrap/vllm.yaml), the model is its --served-model-name
+  LLM_URL: "http://vllm.ml.svc.cluster.local:8000"
+  LLM_MODEL: "qwen3-8b"
   # read at startup, change it here and restart onlineconversation and offlineconversation, no image build
   MODERATION_CATEGORIES: "hate,harassment,sexual,violent_threat,advertising,contact,scam,manipulation,other"
   MODERATION_POLICY: |

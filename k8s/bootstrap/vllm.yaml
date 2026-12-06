@@ -1,0 +1,116 @@
+# http://vllm.ml.svc.cluster.local:8000/v1/chat/completions (OpenAI-compatible), the moderation of howwasread and
+# holidayfriend. the embeddings are on the cpu, embedding.yaml, so this pod has the gpu to itself
+#
+# the image is ~11GB, pull it on the node before applying, a pull during the apply starved the wsl node:
+#   sudo k3s ctr -n k8s.io images pull docker.io/vllm/vllm-openai:v0.34.0
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ml
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vllm-models
+  namespace: ml
+spec:
+  storageClassName: local-path
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 15Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+  namespace: ml
+  labels:
+    app: vllm
+spec:
+  replicas: 1
+  # the gpu and the ReadWriteOnce volume can't be held by two pods, so the old pod stops before the new one starts
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vllm
+  template:
+    metadata:
+      labels:
+        app: vllm
+    spec:
+      runtimeClassName: nvidia
+      containers:
+        - name: vllm
+          # pinned, a moved tag re-pulls ~11GB on every redeploy
+          image: vllm/vllm-openai:v0.34.0
+          imagePullPolicy: IfNotPresent
+          args:
+            # 4-bit awq, ~6GB: the bf16 model is ~16GB and the rtx 3080 has 10GB. on ampere it runs on the marlin
+            # kernels
+            - Qwen/Qwen3-8B-AWQ
+            # pinned, the weights don't change under the clients
+            - --revision=4da05a8edb55c6046cce958586c33b61da07bb79
+            # the clients' LLM_MODEL
+            - --served-model-name=qwen3-8b
+            # holidayfriend's report is the longest, up to 6000 characters a field (backend/src/moderation_client.rs)
+            - --max-model-len=8192
+            # the share of the 10GB vllm takes at start, weights then the kv cache. windows' desktop holds some of the
+            # rest, a start with less free than this fails
+            - --gpu-memory-utilization=0.85
+            # reports are consumed one at a time per partition, a few at once is the most there is
+            - --max-num-seqs=4
+            - --port=8000
+          env:
+            # the weights are downloaded here once, a restart reads them from the volume
+            - name: HF_HOME
+              value: /models
+          ports:
+            - containerPort: 8000
+          resources:
+            requests:
+              cpu: "1"
+              memory: 4Gi
+            limits:
+              nvidia.com/gpu: 1
+              memory: 8Gi
+          # the first start downloads ~6GB and captures cuda graphs, a restart takes a minute or two
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 10
+          volumeMounts:
+            - name: models
+              mountPath: /models
+            # the api server and the engine pass requests through shared memory, docker's 64MB isn't enough
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: vllm-models
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm
+  namespace: ml
+spec:
+  selector:
+    app: vllm
+  ports:
+    - port: 8000
+      targetPort: 8000
