@@ -205,3 +205,6 @@ raw-secret*.yaml
 # Home server notes (wsl-node): how the node is set up and reached, kept out of this public repo
 # ------------------------
 wsl-node/
+
+# Ansible: private values for the WSL node (IP, user, keys)
+ansible/host_vars/

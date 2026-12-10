@@ -1,0 +1,7 @@
+# On a node where k3s isn't installed yet, the install script starts it: nothing to restart.
+- name: restart k3s
+  ansible.builtin.systemd_service:
+    name: k3s
+    state: restarted
+    daemon_reload: true
+  when: k3s_installed.rc == 0

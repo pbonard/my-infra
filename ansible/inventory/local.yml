@@ -1,0 +1,6 @@
+# Run inside WSL on the node itself: no SSH needed, so it works on a brand-new node.
+all:
+  hosts:
+    wsl-node:
+      ansible_connection: local
+      ansible_python_interpreter: /usr/bin/python3

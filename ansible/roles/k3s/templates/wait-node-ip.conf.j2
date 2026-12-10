@@ -1,0 +1,5 @@
+# Managed by Ansible (roles/k3s).
+# Tailscale runs on Windows, and WSL can start before its IP is up. Without this, k3s fails on
+# "failed to find interface with specified node ip" and restarts every 5 s until it is. With it, k3s waits.
+[Service]
+ExecStartPre=/bin/sh -c 'until ip -4 -o addr show | grep -qwF "{{ node_ip }}"; do sleep 2; done'

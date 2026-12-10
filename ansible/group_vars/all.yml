@@ -1,0 +1,16 @@
+# Settings shared by every run. Private values (IP, user, keys, k3s version) are in host_vars/wsl-node.yml.
+
+# apt
+base_packages:
+  - curl
+  - ca-certificates
+# true: also run a full `apt dist-upgrade` (-e base_upgrade=true)
+base_upgrade: false
+
+# sshd in WSL. 22 is left to Windows.
+ssh_port: 2222
+
+# k3s: single server with embedded etcd, traefik off (Envoy Gateway is installed by Terraform)
+k3s_cluster_init: true
+k3s_disable:
+  - traefik

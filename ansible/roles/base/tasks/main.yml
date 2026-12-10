@@ -1,0 +1,41 @@
+- name: Running inside WSL
+  ansible.builtin.assert:
+    that: "'microsoft' in ansible_facts.kernel | lower"
+    fail_msg: This playbook is for a WSL2 node (kernel {{ ansible_facts.kernel }}).
+    quiet: true
+
+- name: systemd on in /etc/wsl.conf
+  community.general.ini_file:
+    path: /etc/wsl.conf
+    section: boot
+    option: systemd
+    value: "true"
+    no_extra_spaces: true
+    mode: "0644"
+  register: wsl_conf
+
+- name: systemd is running
+  ansible.builtin.assert:
+    that: ansible_facts.service_mgr == 'systemd'
+    fail_msg: >-
+      systemd isn't running yet{{ ' (just turned on in /etc/wsl.conf)' if wsl_conf.changed else '' }}.
+      In Windows PowerShell run `wsl --shutdown`, open Ubuntu again, and re-run the playbook.
+    quiet: true
+
+- name: Base packages
+  ansible.builtin.apt:
+    name: "{{ base_packages }}"
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Full upgrade
+  ansible.builtin.apt:
+    upgrade: dist
+    update_cache: true
+  when: base_upgrade | bool
+
+- name: "{{ ubuntu_user }} reads the journal without sudo"
+  ansible.builtin.user:
+    name: "{{ ubuntu_user }}"
+    groups: adm
+    append: true
