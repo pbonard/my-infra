@@ -1,0 +1,16 @@
+# Copy to ../host_vars/wsl-node.yml and fill in. That folder should be gitignored
+# mkdir -p host_vars && cp host_vars.example/wsl-node.yml host_vars/
+
+# Tailscale IP of the Windows PC. k3s pins its node IP to it, and the Mac reaches the node on it.
+node_ip: 100.x.y.z
+
+# The Ubuntu user in WSL (`whoami` in the Ubuntu terminal)
+ubuntu_user: <ubuntu-user>
+
+# Public keys allowed to SSH in (`cat ~/.ssh/id_ed25519.pub` on each computer)
+ssh_authorized_keys:
+  - ssh-ed25519 AAAA... mac
+
+# Exact k3s version, e.g. v1.33.5+k3s1. On a running node: `k3s --version`.
+# Changing it and re-running the playbook upgrades k3s.
+k3s_version: v1.xx.y+k3s1

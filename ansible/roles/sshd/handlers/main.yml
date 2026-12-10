@@ -1,0 +1,21 @@
+# Run in this order on "restart sshd".
+# Socket-activated (Ubuntu 22.10+): daemon-reload re-runs the ssh.socket generator (new Port), stopping ssh.service
+# drops the listener still holding the old settings, and ssh.socket starts a fresh one on the next connection.
+# Open SSH sessions survive both: ssh.service uses KillMode=process.
+- name: Reload systemd for sshd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  listen: restart sshd
+
+- name: Stop the old sshd listener
+  ansible.builtin.systemd_service:
+    name: ssh.service
+    state: stopped
+  when: ssh_socket.stat.exists
+  listen: restart sshd
+
+- name: Restart sshd
+  ansible.builtin.systemd_service:
+    name: "{{ 'ssh.socket' if ssh_socket.stat.exists else 'ssh.service' }}"
+    state: restarted
+  listen: restart sshd

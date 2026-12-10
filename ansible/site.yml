@@ -1,0 +1,21 @@
+# Sets up the WSL k3s node: base OS, sshd, k3s.
+#   inside WSL: ansible-playbook -i inventory/local.yml  site.yml -K
+#   from Mac:   ansible-playbook -i inventory/remote.yml site.yml -K [--check --diff]
+- name: WSL k3s node
+  hosts: wsl-node
+  become: true
+  pre_tasks:
+    - name: Private values are filled in (host_vars/wsl-node.yml)
+      ansible.builtin.assert:
+        that:
+          - node_ip is defined and node_ip is not search('x')
+          - ubuntu_user is defined and ubuntu_user is not search('<')
+          - ssh_authorized_keys | default([]) | length > 0
+          - ssh_authorized_keys | join(' ') is not search('AAAA\.\.\.')
+          - k3s_version is defined and k3s_version is not search('xx')
+        fail_msg: Copy host_vars.example/wsl-node.yml to host_vars/wsl-node.yml and fill in every value.
+        quiet: true
+  roles:
+    - base
+    - sshd
+    - k3s

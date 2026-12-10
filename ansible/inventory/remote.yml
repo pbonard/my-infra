@@ -1,0 +1,9 @@
+# Run from the Mac over SSH (Tailscale), once sshd is set up.
+# The address and user come from host_vars/wsl-node.yml, which is kept out of git.
+all:
+  hosts:
+    wsl-node:
+      ansible_host: "{{ node_ip }}"
+      ansible_port: "{{ ssh_port }}"
+      ansible_user: "{{ ubuntu_user }}"
+      ansible_python_interpreter: /usr/bin/python3
