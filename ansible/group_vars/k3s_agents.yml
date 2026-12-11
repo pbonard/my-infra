@@ -1,0 +1,3 @@
+# /etc/rancher/k3s/config.yaml on agents. The server address and join token come from k3s-ansible.
+agent_config_yaml: |
+  node-ip: {{ node_ip }}

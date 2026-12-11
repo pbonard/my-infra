@@ -1,9 +1,16 @@
 # Run from the Mac over SSH (Tailscale), once sshd is set up.
-# The address and user come from host_vars/wsl-node.yml, which is kept out of git.
-all:
-  hosts:
-    wsl-node:
-      ansible_host: "{{ node_ip }}"
-      ansible_port: "{{ ssh_port }}"
-      ansible_user: "{{ ubuntu_user }}"
-      ansible_python_interpreter: /usr/bin/python3
+# One server (the cluster) and the agents (workers) that join it. Addresses and users come from
+# host_vars/<node>.yml, which is kept out of git. Lists the same nodes as local.yml: keep the two in step.
+k3s:
+  children:
+    k3s_servers:
+      hosts:
+        server:
+    k3s_agents:
+      hosts:
+        # office-pc:
+  vars:
+    ansible_host: "{{ node_ip }}"
+    ansible_port: "{{ ssh_port }}"
+    ansible_user: "{{ ubuntu_user }}"
+    ansible_python_interpreter: /usr/bin/python3

@@ -1,0 +1,22 @@
+# Settings for k3s-ansible's roles (k3s.orchestration), for every node. See requirements.yml for the version.
+
+# Our group names instead of k3s-ansible's default server / agent.
+server_group: k3s_servers
+agent_group: k3s_agents
+
+# The address agents and joining servers use, and the Mac's kubeconfig points at: the first server's Tailscale IP.
+api_endpoint: "{{ hostvars[groups['k3s_servers'][0]].node_ip }}"
+
+# Every node runs the first server's k3s_version unless its own host_vars set one.
+k3s_version: "{{ hostvars[groups['k3s_servers'][0]].k3s_version }}"
+
+# Off: with ufw active it would open 6443, 10250 and others to every address. Only Tailscale should reach the nodes:
+# allow 100.64.0.0/10 in your own firewall rules instead.
+manage_firewall: false
+
+# config.yaml can hold the join token: root only (k3s-ansible's default is 0644).
+k3s_server_config_mode: "0600"
+
+# The kubeconfig k3s-ansible merges into ~/.kube/config on the Mac (when kubectl is installed there): this context
+# name, pointed at api_endpoint.
+cluster_context: home

@@ -1,0 +1,37 @@
+# What this setup needs around k3s-ansible's roles (k3s.orchestration), before they install k3s.
+
+- name: Is this node an agent
+  ansible.builtin.set_fact:
+    k3s_prep_is_agent: "{{ inventory_hostname in groups['k3s_agents'] }}"
+
+- name: Agent setup runs from the Mac
+  ansible.builtin.assert:
+    that: ansible_connection != 'local'
+    fail_msg: >-
+      An agent reads its join token from {{ groups['k3s_servers'][0] }}, which needs SSH to both. On the agent
+      itself run only --tags base,sshd, then run site.yml -l {{ inventory_hostname }} from the Mac.
+    quiet: true
+  when: k3s_prep_is_agent
+
+# node-ip is the Tailscale IP: k3s waits for it instead of failing until it's up.
+- name: /etc/systemd/system/{{ k3s_prep_service }}.service.d
+  ansible.builtin.file:
+    path: /etc/systemd/system/{{ k3s_prep_service }}.service.d
+    state: directory
+    mode: "0755"
+  vars:
+    k3s_prep_service: "{{ 'k3s-agent' if k3s_prep_is_agent else 'k3s' }}"
+
+- name: k3s waits for the Tailscale IP
+  ansible.builtin.template:
+    src: wait-node-ip.conf.j2
+    dest: /etc/systemd/system/{{ k3s_prep_service }}.service.d/10-wait-node-ip.conf
+    mode: "0644"
+  vars:
+    k3s_prep_service: "{{ 'k3s-agent' if k3s_prep_is_agent else 'k3s' }}"
+  register: k3s_prep_dropin
+
+- name: systemd reads the wait
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: k3s_prep_dropin is changed

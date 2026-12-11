@@ -1,0 +1,18 @@
+# One file per agent (worker): copy to ../host_vars/<node>.yml, <node> being its name under k3s_agents in
+# inventory/local.yml and remote.yml, and fill in. That folder is gitignored.
+#   mkdir -p host_vars && cp host_vars.example/agent.yml host_vars/office-pc.yml
+# The agent joins the server under k3s_servers.
+
+# Tailscale IP of this node (on WSL: of the Windows PC). k3s pins its node IP to it, and the server and the Mac
+# reach it on it.
+node_ip: 100.x.y.z
+
+# The Ubuntu user on the node (`whoami` in its terminal; on WSL, the Ubuntu terminal)
+ubuntu_user: <ubuntu-user>
+
+# Public keys allowed to SSH in (`cat ~/.ssh/id_ed25519.pub` on each computer)
+ssh_authorized_keys:
+  - ssh-ed25519 AAAA... mac
+
+# Optional. Default: the server's k3s_version. An agent must not be newer than its server.
+# k3s_version: v1.33.5+k3s1

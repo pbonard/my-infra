@@ -1,0 +1,17 @@
+# k3s_agent joins with `token`, or with the token its first server generated earlier in the same run. A run limited
+# to agents (-l <agent>) has neither, so read it from the first server. Skipped when you set `token` yourself.
+- name: Join token from {{ groups['k3s_servers'][0] }}
+  ansible.builtin.slurp:
+    src: /var/lib/rancher/k3s/server/token
+  delegate_to: "{{ groups['k3s_servers'][0] }}"
+  register: k3s_prep_server_token
+  no_log: true
+  when:
+    - token is not defined
+    - hostvars[groups['k3s_servers'][0]].random_token is not defined
+
+- name: Keep the join token
+  ansible.builtin.set_fact:
+    token: "{{ k3s_prep_server_token.content | b64decode | trim }}"
+  no_log: true
+  when: k3s_prep_server_token is not skipped

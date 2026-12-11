@@ -1,0 +1,6 @@
+# ansible-galaxy collection install -r requirements.yml
+collections:
+  # k3s-ansible: the prereq, k3s_server and k3s_agent roles site.yml uses. Pinned: bump on purpose.
+  - name: https://github.com/k3s-io/k3s-ansible.git
+    type: git
+    version: 1.3.0

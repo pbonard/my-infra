@@ -1,21 +1,94 @@
-# Sets up the WSL k3s node: base OS, sshd, k3s.
-#   inside WSL: ansible-playbook -i inventory/local.yml  site.yml -K
-#   from Mac:   ansible-playbook -i inventory/remote.yml site.yml -K [--check --diff]
-- name: WSL k3s node
-  hosts: wsl-node
-  become: true
-  pre_tasks:
-    - name: Private values are filled in (host_vars/wsl-node.yml)
+# Sets up the k3s cluster: our base and sshd roles on every node, then k3s through k3s-ansible's roles
+# (k3s.orchestration, see requirements.yml): servers first (one at a time), then the agents (workers).
+#   on a new server itself: ansible-playbook -i inventory/local.yml site.yml -K -l <node>
+#   on a new agent itself:  ansible-playbook -i inventory/local.yml site.yml -K -l <node> --tags base,sshd
+#                           then from the Mac: ansible-playbook -i inventory/remote.yml site.yml -K -l <node>
+#   from the Mac:           ansible-playbook -i inventory/remote.yml site.yml -K [-l <node>] [--check --diff]
+
+- name: Checks
+  hosts: k3s
+  gather_facts: false
+  tags: always
+  tasks:
+    # embedded etcd needs a majority: 1 server, or 3, 5, … for high availability
+    - name: An odd number of servers
+      ansible.builtin.assert:
+        that: groups['k3s_servers'] | length is odd
+        fail_msg: >-
+          List 1, 3 or 5 nodes under k3s_servers (found {{ groups['k3s_servers'] | length }}).
+          Embedded etcd needs a majority, so an even number survives no more failures than one fewer.
+        quiet: true
+      run_once: true
+
+    # Without -l, the local inventory would apply every node's settings to this one machine.
+    - name: A local run sets up one node
+      ansible.builtin.assert:
+        that: ansible_play_hosts_all | length == 1
+        fail_msg: With inventory/local.yml, pick this machine's node with -l <node>.
+        quiet: true
+      run_once: true
+      when: ansible_connection == 'local'
+
+    - name: Private values are filled in (host_vars/{{ inventory_hostname }}.yml)
       ansible.builtin.assert:
         that:
           - node_ip is defined and node_ip is not search('x')
           - ubuntu_user is defined and ubuntu_user is not search('<')
           - ssh_authorized_keys | default([]) | length > 0
           - ssh_authorized_keys | join(' ') is not search('AAAA\.\.\.')
-          - k3s_version is defined and k3s_version is not search('xx')
-        fail_msg: Copy host_vars.example/wsl-node.yml to host_vars/wsl-node.yml and fill in every value.
+          # the other nodes default to the first server's
+          - >-
+            inventory_hostname != groups['k3s_servers'][0]
+            or (k3s_version is defined and k3s_version is not search('xx'))
+        fail_msg: >-
+          Copy host_vars.example/{{ 'agent' if inventory_hostname in groups['k3s_agents'] else 'server' }}.yml
+          to host_vars/{{ inventory_hostname }}.yml and fill in every value.
         quiet: true
+
+- name: Prepare nodes
+  hosts: k3s
+  become: true
   roles:
-    - base
-    - sshd
-    - k3s
+    - { role: base, tags: base }
+    - { role: sshd, tags: sshd }
+    - { role: k3s_prep, tags: k3s }
+    - { role: k3s.orchestration.prereq, tags: k3s }
+
+# One at a time (k3s_server_serial, default 1), so a cluster of 3+ servers keeps etcd's majority while each restarts.
+- name: k3s servers
+  hosts: k3s_servers
+  gather_facts: false
+  become: true
+  serial: "{{ k3s_server_serial | default(1) }}"
+  roles:
+    - { role: k3s.orchestration.k3s_server, tags: k3s }
+
+- name: k3s agents
+  hosts: k3s_agents
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Join token
+      ansible.builtin.import_role:
+        name: k3s_prep
+        tasks_from: agent_token
+      tags: k3s
+
+    - name: k3s agent
+      ansible.builtin.import_role:
+        name: k3s.orchestration.k3s_agent
+      tags: k3s
+
+    # The node's name in the cluster is its hostname. An agent can't run kubectl, so the first server checks.
+    - name: Agent joined and Ready
+      ansible.builtin.command: >-
+        k3s kubectl get node {{ ansible_facts.hostname | lower }}
+        -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
+      delegate_to: "{{ groups['k3s_servers'][0] }}"
+      register: k3s_agent_ready
+      until: k3s_agent_ready.stdout == 'True'
+      retries: 30
+      delay: 10
+      changed_when: false
+      when: not ansible_check_mode
+      tags: k3s

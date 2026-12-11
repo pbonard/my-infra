@@ -1,6 +1,15 @@
-# Run inside WSL on the node itself: no SSH needed, so it works on a brand-new node.
-all:
-  hosts:
-    wsl-node:
-      ansible_connection: local
-      ansible_python_interpreter: /usr/bin/python3
+# Run on the node itself: no SSH needed, so it works on a brand-new node. Always pick the node with -l:
+#   ansible-playbook -i inventory/local.yml site.yml -K -l server
+# Lists the same nodes as remote.yml: keep the two in step.
+k3s:
+  children:
+    k3s_servers:
+      hosts:
+        server:
+    k3s_agents:
+      hosts:
+        # office-pc:
+  vars:
+    ansible_connection: local
+    ansible_user: "{{ ubuntu_user }}"   # k3s-ansible sets up kubectl for this user
+    ansible_python_interpreter: /usr/bin/python3

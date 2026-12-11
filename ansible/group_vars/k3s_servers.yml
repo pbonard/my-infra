@@ -1,0 +1,13 @@
+# /etc/rancher/k3s/config.yaml on servers, merged over what k3s-ansible generates (token, and on joining servers
+# the first server's address).
+#   node-ip: the Tailscale IP. Left out, k3s takes the default route's IP, under WSL mirrored networking the ISP's
+#            changing public IP, and etcd breaks when it changes (incident 2026-11-15).
+#   cluster-init: embedded etcd even with one server (k3s-ansible only sets it for two or more).
+server_config_yaml: |
+  node-ip: {{ node_ip }}
+  tls-san: [{{ ([node_ip, api_endpoint] | unique) | join(', ') }}]
+  {% if inventory_hostname == groups['k3s_servers'][0] %}
+  cluster-init: true
+  {% endif %}
+  disable:
+    - traefik

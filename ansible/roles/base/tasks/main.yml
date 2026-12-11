@@ -1,8 +1,12 @@
-- name: Running inside WSL
+- name: Ubuntu or Debian
   ansible.builtin.assert:
-    that: "'microsoft' in ansible_facts.kernel | lower"
-    fail_msg: This playbook is for a WSL2 node (kernel {{ ansible_facts.kernel }}).
+    that: ansible_facts.os_family == 'Debian'
+    fail_msg: These roles use apt and Ubuntu's sshd (found {{ ansible_facts.distribution }}).
     quiet: true
+
+- name: Is this WSL
+  ansible.builtin.set_fact:
+    is_wsl: "{{ 'microsoft' in ansible_facts.kernel | lower }}"
 
 - name: systemd on in /etc/wsl.conf
   community.general.ini_file:
@@ -13,13 +17,14 @@
     no_extra_spaces: true
     mode: "0644"
   register: wsl_conf
+  when: is_wsl
 
 - name: systemd is running
   ansible.builtin.assert:
     that: ansible_facts.service_mgr == 'systemd'
     fail_msg: >-
-      systemd isn't running yet{{ ' (just turned on in /etc/wsl.conf)' if wsl_conf.changed else '' }}.
-      In Windows PowerShell run `wsl --shutdown`, open Ubuntu again, and re-run the playbook.
+      systemd isn't running{{ ' (just turned on in /etc/wsl.conf)' if wsl_conf is changed else '' }}.
+      {{ 'In Windows PowerShell run `wsl --shutdown`, open Ubuntu again, and re-run the playbook.' if is_wsl else '' }}
     quiet: true
 
 - name: Base packages

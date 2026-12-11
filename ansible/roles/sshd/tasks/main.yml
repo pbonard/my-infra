@@ -5,6 +5,14 @@
   ansible.builtin.apt:
     name: openssh-server
 
+# `sshd -t` (the validate steps below) needs it. ssh.service creates it when sshd runs, but with Ubuntu's ssh.socket
+# sshd hasn't run on a fresh install until the first connection.
+- name: /run/sshd
+  ansible.builtin.file:
+    path: /run/sshd
+    state: directory
+    mode: "0755"
+
 # Keys before turning passwords off, so login never goes dark.
 - name: Authorized keys
   ansible.posix.authorized_key:
