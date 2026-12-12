@@ -1,0 +1,63 @@
+# cassandra-room, in place of k8ssandra. the operator is installed from the cassandra-room repository's chart with helm
+# (bootstrap.sh). apply after the operator, the cassandra-room-superuser secret and cluster-issuers.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cassandra-room
+
+---
+
+# internode and client TLS. the operator and the nodes check the chain only, not the names, but the go services check
+# the client service's name (tls ServerName), so it's in dnsNames. cert-manager renews it and the nodes read it again
+# at the next handshake, no restart
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: cassandra-room-tls
+  namespace: cassandra-room
+spec:
+  secretName: cassandra-room-tls
+  commonName: cassandra-room-dc1-service.cassandra-room.svc.cluster.local
+  dnsNames:
+    - cassandra-room-dc1-service.cassandra-room.svc.cluster.local
+    - "*.cassandra-room-dc1-all-pods.cassandra-room.svc.cluster.local"
+  usages:
+    - server auth
+    - client auth
+  issuerRef:
+    name: internal-ca-issuer
+    kind: ClusterIssuer
+
+---
+
+# the client service is cassandra-room-dc1-service.cassandra-room.svc.cluster.local (<cluster>-<dc>-service).
+# dc1 keeps the data center's name the keyspaces replicate to (NetworkTopologyStrategy {'dc1': 1}) and the one
+# expo-notification's driver takes as its local data center
+apiVersion: cassandraroom.pbonard.github.io/v1alpha1
+kind: CassandraRoomCluster
+metadata:
+  name: cassandra-room
+  namespace: cassandra-room
+spec:
+  # pinned: a new build reaches nodes that already pulled a tag only through a new tag (pull policy IfNotPresent)
+  image: ghcr.io/pbonard/cassandra-room:sha-a40ba8a
+  agentImage: ghcr.io/pbonard/cassandra-room-operator:sha-386ff44
+  # the operator's own login, created by bootstrap.sh. the apps log in as k8ssandra-cluster-superuser (bootstrap.sh)
+  superuserSecret: cassandra-room-superuser
+  tls:
+    internode:
+      secretName: cassandra-room-tls
+    client:
+      secretName: cassandra-room-tls
+  datacenters:
+    - name: dc1
+      size: 1
+      storage:
+        storageClassName: local-path
+        size: 5Gi
+      pod:
+        resources:
+          requests:
+            memory: 256Mi
+          limits:
+            memory: 1Gi
