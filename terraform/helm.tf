@@ -22,21 +22,23 @@ resource "helm_release" "strimzi" {
   # ]
 }
 
-resource "helm_release" "k8ssandra" {
-  name             = "k8ssandra"
-  repository       = "https://helm.k8ssandra.io/stable"
-  chart            = "k8ssandra-operator"
-  namespace        = "k8ssandra"
-  create_namespace = true
-
-
-  depends_on = [helm_release.cert_manager]
-
-  # set {
-  #   name  = "cassandra.version"
-  #   value = "4.0.0"
-  # }
-}
+# replaced by cassandra-room (k8s/bootstrap/cassandra-room-cluster.yaml). its operator has no public chart, so it's
+# installed from the chart in the cassandra-room repository with helm, not here (see k8s/bootstrap/bootstrap.sh)
+# resource "helm_release" "k8ssandra" {
+#   name             = "k8ssandra"
+#   repository       = "https://helm.k8ssandra.io/stable"
+#   chart            = "k8ssandra-operator"
+#   namespace        = "k8ssandra"
+#   create_namespace = true
+#
+#
+#   depends_on = [helm_release.cert_manager]
+#
+#   # set {
+#   #   name  = "cassandra.version"
+#   #   value = "4.0.0"
+#   # }
+# }
 
 resource "helm_release" "flink_operator" {
   name             = "flink-operator"
@@ -199,14 +201,8 @@ resource "helm_release" "argocd" {
             { apiGroups = ["planetscale.com"], kinds = ["*"] },
             # postgres (cloudnativepg)
             { apiGroups = ["postgresql.cnpg.io"], kinds = ["*"] },
-            # cassandra (k8ssandra)
-            {
-              apiGroups = [
-                "k8ssandra.io", "cassandra.datastax.com", "config.k8ssandra.io", "control.k8ssandra.io",
-                "medusa.k8ssandra.io", "reaper.k8ssandra.io", "replication.k8ssandra.io", "stargate.k8ssandra.io",
-              ]
-              kinds = ["*"]
-            },
+            # cassandra (cassandra-room)
+            { apiGroups = ["cassandraroom.pbonard.github.io"], kinds = ["*"] },
             # certificates
             { apiGroups = ["cert-manager.io", "acme.cert-manager.io", "trust.cert-manager.io"], kinds = ["*"] },
             # valkey, grafana alloy, k3s internals, experimental gateway api
